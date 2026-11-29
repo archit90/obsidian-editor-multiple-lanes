@@ -26,6 +26,19 @@
     });
     return a;
   };
+  // a note opened in a normal tab, as a user would: a blank tab (Ctrl+T) made active, then opened there (an open
+  // made from a normal tab is Obsidian's). Returns the leaf.
+  T.inTab = async path => {
+    const ws = app.workspace;
+    const blank = ws.getLeaf("tab");
+    await blank.setViewState({ type: "empty", active: true });
+    ws.setActiveLeaf(blank, { focus: true });
+    await T.sleep(50);
+    const l = ws.getLeaf(false);
+    await l.openFile(T.f(path));
+    await T.sleep(300);
+    return l;
+  };
   // a note with this text: created (with its folders) or overwritten
   T.note = async (path, text) => {
     const f = T.f(path);
@@ -53,7 +66,6 @@
   T.defaults = async () => {
     const P = T.P();
     Object.assign(P.settings, {
-      lanesOnly: true,
       linkTarget: "next",
       newNotePosition: "top",
       duplicateMode: "copy",
@@ -64,6 +76,8 @@
       autoCollapseAfter: 0,
       showFolder: true,
       headerSize: "comfortable",
+      compactEditor: false,
+      foldProperties: true,
       noteHeight: "grow",
       noteMaxHeight: 600,
       keepStampPrefix: true,

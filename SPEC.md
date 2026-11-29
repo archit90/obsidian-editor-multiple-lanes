@@ -69,7 +69,7 @@ editable notes ("cards").
   update), Escape cancels, ↓ moves into the note, paste inserts plain text. Refused with a notice: `\ / : #
 ^ [ ] | * " < > ?`, a leading dot, `.md`, a name taken in the folder, and, with "Keep a date-time prefix when
   renaming" on, a new name without a leading `YYYY-MM-DD-HHmmss` date-time for a note whose name starts with one
-  (any folder). Ctrl/Cmd-click on the name opens the note in a new lanes tab. On touch, a tap toggles
+  (any folder). Ctrl/Cmd-click on the name opens the note as a new card in the next lane. On touch, a tap toggles
   the card and "Rename note" in the card menu makes the name editable.
 - **View mode** per card: the header button toggles Reading view and editing (back to the card's last
   editing kind); the card menu has Reading view, Live Preview and Source mode. A card without its own mode
@@ -99,28 +99,34 @@ editable notes ("cards").
 
 ## Where notes open
 
-- **Editor lanes only** (on by default): every note opened in a main area of any window goes into a lane
-  instead of its own tab, and an empty tab (Ctrl+T, "+", the last tab closed) becomes a lanes tab (after
-  about 250 ms). A note tab that appears some other way is moved into the window's most recent lanes tab,
-  or becomes one. Notes matching "Exceptions to lanes only" (one pattern per line: `folder/`, a path or name,
-  `*` within a folder, `**` across folders, case-insensitive, `#` comments) open as normal tabs. With lanes
-  only off, notes open in tabs and lanes are filled by Shift-click, drag and drop and the menus.
-- **A link followed in a card** goes to the next lane of its tab (columns left to right, top to bottom in a
-  column, wrapping from the last lane to the first; with one lane, the same lane). Setting: next lane, same
-  lane, or the tab's last-used lane (the lane used last before the one the link is in).
-- **Only a link followed in a card** (a click in Live Preview or Reading view, "Follow link under cursor", a link
-  in another plugin's pane under the card: anything Obsidian opens through `workspace.openLinkText`) counts as
-  coming from that card's lane. A new note, a template or a command that opens a note while the caret is in a
-  card is an open from outside lanes.
-- **Opens from outside lanes** (explorer, quick switcher, search, Shift-click) go to the last-used lane of
-  the active lanes tab, else of the window's most recent lanes tab, else a new lanes tab. A click on a lane's
-  background makes it the last-used lane. A new note (Ctrl/Cmd+N, the explorer's New note, Templater) goes
-  there too, not to a new lanes tab. Shift-click on a link in a card (touch: the link's "Open in editor
-  lane") goes to the lane used last before the card's.
-- **"New" opens** (Ctrl/Cmd-click, middle-click, Open in new tab / window, split, Shift+Alt-click, "Open in
-  new lanes tab") give a new lanes tab with the note in its first lane.
-- **Never replaced:** an open never replaces a lanes tab or a card. A non-note file or an exception opened
-  from a card opens in a new tab right after the lanes tab, never in place of another tab.
+- **Lanes tabs and normal tabs side by side; the active tab decides.** A lanes tab is only made on purpose: the
+  ribbon button, the "New lanes tab" command (bind any hotkey to it), "Open in new lanes tab" (card and file
+  menus, a command), Shift+Alt-click, or Open to the right / in new window from a lanes tab. A blank tab (Ctrl+T,
+  "+", the last tab closed) stays Obsidian's blank tab, and no lanes tab is ever made for an open on its own.
+- **From a normal tab** (or with no lanes tab in view), every open is Obsidian's own: notes open in tabs as usual.
+- **From a lanes tab** (a card or the lanes tab is active; with a sidebar active, such as the file explorer or
+  search, when the main area showed a lanes tab last) a note goes into a lane:
+  - **a link followed in a card** goes to the next lane of its tab (columns left to right, top to bottom in a
+    column, wrapping from the last lane to the first; with one lane, the same lane). Setting: next lane, same
+    lane, or the tab's last-used lane (the lane used last before the one the link is in). Only a link followed in
+    a card (a click in Live Preview or Reading view, "Follow link under cursor", a link in another plugin's pane
+    under the card: anything Obsidian opens through `workspace.openLinkText`) counts as coming from that card's
+    lane; a new note, a template or a command that opens a note while the caret is in a card doesn't;
+  - **a new-tab open** (Ctrl/Cmd-click, middle-click, Open in new tab, Ctrl/Cmd-click on a card's name) is a new
+    card in the next lane, counted from the lane it came from, else from the tab's current lane, whatever "Link
+    clicked in a lane opens in" says;
+  - **Open to the right / in new window** gives a new lanes tab in that pane with the note in its first lane;
+  - **anything else** (explorer, quick switcher, search, Shift-click, a new note with Ctrl/Cmd+N, the explorer's
+    New note or Templater) goes to the tab's last-used lane. A click on a lane's background makes it the
+    last-used lane. Shift-click on a link in a card (touch: the link's "Open in editor lane") goes to the lane
+    used last before the card's.
+- **Not into a lane, even from a lanes tab:** files that aren't notes (canvas, PDF, images…), notes another plugin
+  shows in its own view (an Excalidraw drawing, a Kanban board: found when a card first opens one, which then
+  closes; remembered for the session) and notes matching "Notes that open in normal tabs" (one pattern per line:
+  `folder/`, a path or name, `*` within a folder, `**` across folders, case-insensitive, `#` comments). They open
+  as a normal tab right after the lanes tab.
+- **Never replaced:** an open never replaces a lanes tab or a card, and one made from a card never replaces
+  another tab.
 - **Note already open in another lane:** open another copy (default), jump to it, or move it here. Searches
   every lanes tab, the source's tab first.
 - **Position and tidiness:** new notes go to the top below pinned notes (default), the bottom, or right
@@ -168,7 +174,7 @@ editable notes ("cards").
 
 ## Settings (defaults)
 
-- Editor lanes only: on. Exceptions to lanes only: empty (applied when the field loses focus).
+- Notes that open in normal tabs: empty (applied when the field loses focus).
 - **Opening notes:** link clicked in a lane opens in: next lane; new notes go: top; note already open in
   another lane: open another copy.
 - **Lane layout:** default lane layout `50, 50` (applied only when valid and complete); reset every tab to
@@ -189,7 +195,8 @@ editable notes ("cards").
 New lanes tab (also the ribbon) · Change lane layout of this tab… · Rename lanes tab… · Open current note in
 an editor lane · Open current note in a new lanes tab · Open note in an editor lane… · Close all notes in the
 current editor lane · Collapse all notes in the current editor lane · Pin or unpin the current note in its
-editor lane · Move the current note to the next / previous editor lane · Toggle editor lanes only.
+editor lane · Move the current note to the next / previous editor lane. "New lanes tab" has no default hotkey:
+bind one in Settings → Hotkeys.
 
 ## Compatibility
 
@@ -206,7 +213,6 @@ editor lane · Move the current note to the next / previous editor lane · Toggl
 
 ## Known limits
 
-- Ctrl+T shows Obsidian's empty tab for about 250 ms before it becomes a lanes tab.
 - Cards flung past before they ever mounted show empty until they come within the pre-load distance.
 - A layout change moves lane elements between columns; scroll positions inside lanes may reset.
 - A lanes tab in a background tab that hasn't loaded yet isn't a routing target.
@@ -237,7 +243,7 @@ other plugin.
   `openFile`, then `setEphemeralState({rename: "all"})`) has it applied to the card the note went to, within 2 s:
   the card's title is selected to name it. Applied to the leaf it would act on the note still shown there (a rename
   prompt for the note you were in).
-- **Test API for other plugins' test suites** (nothing else): the plugin instance's `settings.lanesOnly`,
+- **Test API for other plugins' test suites** (nothing else): the plugin instance's
   `settings.showBacklinks`, `settings.routeExceptions`, then `settingsChanged("routing")` /
   `settingsChanged("backlinks")` (not just `saveSettings`, which leaves `data-bfv-skip` stale); the view type
   `editor-lanes`; `.lanes-view`; a card found by `leaf.view.containerEl.closest(".lanes-view")`. Suites save these

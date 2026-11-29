@@ -13,7 +13,6 @@ export type NoteHeight = "grow" | "cap";
 export type DropOnText = "insert" | "open";
 
 export interface Settings {
-  lanesOnly: boolean;
   // Opening notes
   linkTarget: LinkTarget;
   newNotePosition: NewNotePosition;
@@ -47,7 +46,6 @@ export interface Settings {
 
 /** Every default is the behaviour from before the setting existed, so nothing changes until it's changed. */
 export const DEFAULTS: Settings = {
-  lanesOnly: true,
   linkTarget: "next",
   newNotePosition: "top",
   duplicateMode: "copy",

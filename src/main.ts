@@ -46,7 +46,6 @@ import {
   Item,
   LEGACY_VIEW_TYPE,
   OLD_NAV_VIEW_TYPE,
-  RESTORE_MS,
   SWALLOW_MS,
   VIEW_TYPE,
   Where,
@@ -89,19 +88,23 @@ const loose = (o: object) => o as unknown as Record<string, AnyFn>;
  * state (workspace.json, Workspaces); they apply only to the layout they were made for, so changing the tab's
  * layout starts from its own widths again.
  *
- * "Lanes only" (setting, on by default): every note opened in a main area (any window) goes into a lane
- * instead of a tab; an empty main-area tab (Ctrl+T, "+", the last tab closed) becomes a lanes tab, and note tabs
- * that appear without going through openFile (a Workspaces load, another plugin) are swept into lanes. Exceptions
- * ("Exceptions to lanes only") open as normal tabs. Where a note goes:
+ * Lanes tabs and normal tabs live side by side; the active tab decides where a note opens. Lanes tabs are only made
+ * on purpose: the ribbon button, the "New lanes tab" command (bind any hotkey), "Open in new lanes tab",
+ * Shift+Alt-click, or splitting / popping out a lanes tab. A blank tab (Ctrl+T, "+", the last tab closed) stays a
+ * normal blank tab, and no lanes tab is ever made for an open on its own. An open made from a normal tab (or with no
+ * lanes tab in view) is Obsidian's own. An open made from a lanes tab (a card or the tab active; from a sidebar,
+ * the main area's most recent tab is a lanes tab) goes into a lane:
  * - a link followed in a lane (a link clicked in a card, "Follow link under cursor", a link in a Backlinks Full
  *   View pane under the card): "Link clicked in a lane opens in" (the next lane of that tab, in layout order:
  *   columns left to right, top to bottom within a column, wrapping from the last lane to the first; or the same
  *   lane; or the last-used lane);
- * - a "new tab" open (Ctrl/Cmd-click, middle-click, Open in new tab / window, Split, Shift+Alt-click, "Open in
- *   new lanes tab"): a new lanes tab (the empty tab Obsidian made for it becomes one), the note in its first lane;
+ * - a "new tab" open (Ctrl/Cmd-click, middle-click, Open in new tab): a new card in the next lane, counted from
+ *   the lane it came from, else the tab's current lane;
+ * - Open to the right / in new window (Split): a new lanes tab in that pane, the note in its first lane;
  * - anything else (explorer, quick switcher, search, Shift-click, and a new note, a template or a hotkey open
- *   while the caret is in a card): the last-used lane of the active lanes tab, else of the most recently active
- *   lanes tab in the active window, else a new lanes tab there.
+ *   while the caret is in a card): the tab's last-used lane.
+ * Files that aren't notes (canvas, PDF…), notes another plugin shows in its own view (an Excalidraw drawing) and
+ * the exceptions ("Notes that open in normal tabs") open from a lanes tab as a normal tab right after it.
  * Where an open came from is recorded when it starts: `workspace.getLeaf` / `getUnpinnedLeaf` are wrapped to note
  * the pane type, the lane that last received input at call time, and whether the call came from inside
  * `workspace.openLinkText` (which is how Obsidian follows a link: only then is it a link followed in that lane).
@@ -172,7 +175,7 @@ const REROUTE_ESTATE_MS = 2000;
 
 export default class EditorLanesPlugin extends Plugin {
   override settings: Settings = { ...DEFAULTS };
-  /** "Exceptions to lanes only", compiled from the setting. */
+  /** "Notes that open in normal tabs", compiled from the setting. */
   private isException: Matcher = () => false;
   /** Every private split / hosted leaf, for the iterateLeaves patch and for not routing our own opens. */
   splits = new Set<HostSplit>();
@@ -183,12 +186,8 @@ export default class EditorLanesPlugin extends Plugin {
   /** The note card being dragged by its header, if any. */
   dragItem: { lane: Lane; item: Item } | null = null;
   private swallow: { until: number; el: HTMLElement } | null = null;
-  private routing = new Set<WorkspaceLeaf>(); // leaves whose open is being routed right now (the sweep skips them)
+  private routing = new Set<WorkspaceLeaf>(); // leaves whose open is being routed right now
   private intents = new WeakMap<WorkspaceLeaf, Intent>();
-  private seen = new WeakSet<WorkspaceLeaf>(); // main-area leaves the sweep has already looked at
-  private sweeping = false;
-  /** A sweep was asked for while one ran ("all": a full one): run it once that one is done. */
-  private sweepAgain: "none" | "new" | "all" = "none";
   /** Calls into workspace.openLinkText in progress: a getLeaf meanwhile is a link being followed (Intent.link). */
   private linkDepth = 0;
   /** Pending syncViews after layout changes (they come in bursts, one per card that mounts). */
@@ -202,18 +201,8 @@ export default class EditorLanesPlugin extends Plugin {
   /** Per popout window: its document listeners, unloaded when the window closes (so its DOM can be freed). */
   private windowParts = new Map<Document, Component>();
   private unloaded = false;
-  private sweepRetry = 0;
-  private requestSweep = debounce(() => void this.sweepMainArea(false), 250, true);
   requestLegacyCleanup = debounce(() => void this.closeLegacy().then(() => this.closeOldNavigator()), 100, true);
   private noticeAt = 0;
-  /**
-   * Lanes tabs Obsidian is putting back after the plugin was enabled at runtime: registerView makes it reopen
-   * each "plugin not active" placeholder as an empty view and then as a lanes tab with its saved state. In
-   * between it looks like an empty tab, and turning it into a new lanes tab (the sweep) would make Obsidian's
-   * own setViewState a no-op (the leaf is `working`): the tab would come back empty, with a new name.
-   */
-  private restoring = new WeakSet<WorkspaceLeaf>();
-  private restoringUntil = 0;
 
   /** The lane used last, in any tab (setting it also makes it its tab's last-used lane and that tab the most recent). */
   get lastLane(): Lane | null {
@@ -234,10 +223,6 @@ export default class EditorLanesPlugin extends Plugin {
     // Cards need Obsidian internals (see the comment at the top): if they're missing or changed, patch nothing
     const problem = probeInternals(this.app, leaf => this.detachQuietly(leaf));
     if (problem) return this.runDegraded(problem);
-    if (this.app.workspace.layoutReady) {
-      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) this.restoring.add(leaf);
-      this.restoringUntil = Date.now() + RESTORE_MS;
-    }
     this.registerView(VIEW_TYPE, leaf => new LanesView(leaf, this));
     this.registerView(LEGACY_VIEW_TYPE, leaf => new LegacyLaneView(leaf, this));
     this.registerView(OLD_NAV_VIEW_TYPE, leaf => new OldNavigatorView(leaf, this));
@@ -325,14 +310,6 @@ export default class EditorLanesPlugin extends Plugin {
       name: "Move the current note to the previous editor lane",
       checkCallback: checking => this.withHostedItem(checking, (lane, it) => this.moveToLane(lane, it, -1)),
     });
-    this.addCommand({
-      id: "toggle-lanes-only",
-      name: "Toggle editor lanes only",
-      callback: async () => {
-        this.settings.lanesOnly = !this.settings.lanesOnly;
-        await this.settingsChanged("routing");
-      },
-    });
 
     // right-click on a file (explorer, tab, link, search result…); on mobile a long-press, including on a link
     // in a note (Obsidian's link-context-menu triggers file-menu): the touch way to do what Shift-click does
@@ -402,13 +379,10 @@ export default class EditorLanesPlugin extends Plugin {
       }),
     );
 
-    // Lanes only: tabs that appear without going through openFile (restored layout, Workspaces load, Ctrl+T)
-    // are swept into lanes tabs: all of them on startup and when the setting is turned on, afterwards only tabs
-    // that are new since the last sweep. Old one-lane-per-tab leaves are closed whenever a layout brings them in.
+    // Old one-lane-per-tab leaves are closed whenever a layout brings them in.
     this.registerEvent(
       this.app.workspace.on("layout-change", () => {
         this.wrapRightSplitCollapse();
-        this.requestSweep();
         const ws = this.app.workspace;
         if (ws.getLeavesOfType(LEGACY_VIEW_TYPE).length || ws.getLeavesOfType(OLD_NAV_VIEW_TYPE).length) {
           this.requestLegacyCleanup();
@@ -422,15 +396,12 @@ export default class EditorLanesPlugin extends Plugin {
       for (const w of this.popouts()) if (w.doc) this.registerWindow(w.doc);
       await this.closeLegacy();
       await this.closeOldNavigator();
-      void this.sweepMainArea(true);
     });
   }
 
   override onunload() {
     this.unloaded = true;
-    window.clearTimeout(this.sweepRetry);
     window.clearTimeout(this.syncTimer);
-    this.requestSweep.cancel();
     this.requestLegacyCleanup.cancel();
     this.rightCollapse?.uninstall();
     this.rightCollapse = null;
@@ -469,7 +440,7 @@ export default class EditorLanesPlugin extends Plugin {
 
   /**
    * Save, then redo what the changed setting affects, without a reload (see Refresh). Other plugins' test suites
-   * change lanesOnly / routeExceptions / showBacklinks and then call this with "routing" / "backlinks".
+   * change routeExceptions / showBacklinks and then call this with "routing" / "backlinks".
    */
   async settingsChanged(refresh: Refresh) {
     await this.saveSettings();
@@ -477,7 +448,6 @@ export default class EditorLanesPlugin extends Plugin {
     const all = refresh === "all";
     if (all || refresh === "routing") {
       this.isException = compileExceptions(this.settings.routeExceptions);
-      if (this.settings.lanesOnly) void this.sweepMainArea(true);
     }
     for (const tab of this.allTabs()) {
       if (all || refresh === "looks" || refresh === "backlinks") tab.applyLooks();
@@ -501,9 +471,15 @@ export default class EditorLanesPlugin extends Plugin {
     }
   }
 
-  /** A note at this path keeps opening in normal tabs ("Exceptions to lanes only"). */
+  /**
+   * Notes another plugin shows in its own view (an Excalidraw drawing, a Kanban board), found when a card opened one
+   * (lane.ts mount): for the rest of the session they open in normal tabs, like exceptions.
+   */
+  ownViewNotes = new WeakSet<TFile>();
+
+  /** A note that keeps opening in normal tabs: "Notes that open in normal tabs", or a note shown in another plugin's view. */
   isExcepted(file: TFile): boolean {
-    return this.isException(file.path);
+    return this.ownViewNotes.has(file) || this.isException(file.path);
   }
 
   /** At most one Notice a second. */
@@ -563,92 +539,6 @@ export default class EditorLanesPlugin extends Plugin {
     };
     owner.registerDomEvent(doc, "mouseup", swallow, { capture: true });
     owner.registerDomEvent(doc, "click", swallow, { capture: true });
-  }
-
-  /**
-   * Lanes only, in every window: each empty main-area tab becomes a lanes tab; each Markdown tab moves into the
-   * most recently active lanes tab of its window (its last-used lane; keeping tab order, first tab on top, and
-   * its mode, scroll / cursor and history) and closes, or, in a window with no lanes tab, becomes one holding it.
-   * Pinned and linked tabs stay, as do exceptions and other tabs (canvas, PDF, graph, Bases…). `all`: look at
-   * every tab, not just those new since the last sweep.
-   */
-  async sweepMainArea(all: boolean) {
-    if (!this.settings.lanesOnly) return;
-    if (this.sweeping) {
-      // tabs can appear while a sweep waits (its own opens, the user): look again when it's done
-      if (all || this.sweepAgain === "none") this.sweepAgain = all ? "all" : "new";
-      return;
-    }
-    this.sweeping = true;
-    let retry = false;
-    try {
-      const ws = this.app.workspace;
-      const tabs: { leaf: WorkspaceLeaf; file: TFile; opts: AddOpts }[] = [];
-      const empties: WorkspaceLeaf[] = [];
-      for (const root of this.windowRoots()) {
-        ws.iterateLeaves(root, (leaf: WorkspaceLeaf) => {
-          if (this.hostedLeaves.has(leaf) || leaf.view instanceof LanesView) return;
-          if (!all && this.seen.has(leaf)) return; // (before reading its view state, for every tab on every sweep)
-          const vs = leaf.getViewState(); // also right for deferred (not yet loaded) background tabs
-          if (vs.type === VIEW_TYPE || vs.type === LEGACY_VIEW_TYPE) return;
-          if (this.routing.has(leaf) || this.freshIntent(leaf) || this.isRestoring(leaf)) {
-            retry = true; // about to be routed
-            return;
-          }
-          this.seen.add(leaf);
-          if (vs.pinned || leaf.group) return;
-          if (vs.type === "markdown") {
-            const f = this.app.vault.getAbstractFileByPath(String(vs.state?.file ?? ""));
-            if (!(f instanceof TFile) || this.isExcepted(f)) return;
-            tabs.push({ leaf, file: f, opts: this.tabState(leaf) });
-          } else if (vs.type === "empty") {
-            empties.push(leaf);
-          }
-        });
-      }
-      for (const leaf of empties) if (leaf.parent) await this.newTab(leaf, undefined, false);
-      for (const { leaf, file, opts } of tabs.reverse()) {
-        const tab = this.recentTabIn(leaf.getContainer());
-        if (!tab) {
-          await (await this.newTab(leaf, undefined, false))?.lanes[0]?.add(file, opts);
-          continue;
-        }
-        await tab.currentLane()?.add(file, opts);
-        this.detachQuietly(leaf);
-      }
-    } catch (e) {
-      console.error("[editor-multiple-lanes] could not move tabs into lanes", e);
-    } finally {
-      this.sweeping = false;
-    }
-    const again = this.sweepAgain;
-    this.sweepAgain = "none";
-    if (again === "all" && !this.unloaded) void this.sweepMainArea(true);
-    else if (again === "new" && !this.unloaded) this.requestSweep();
-    if (retry && !this.unloaded) {
-      window.clearTimeout(this.sweepRetry);
-      this.sweepRetry = window.setTimeout(() => {
-        if (!this.unloaded) this.requestSweep();
-      }, INTENT_MS);
-    }
-  }
-
-  /** A tab's mode, scroll / cursor and history, for reopening its note in a lane. */
-  private tabState(leaf: WorkspaceLeaf): AddOpts {
-    const vs = leaf.getViewState();
-    const mode = vs.state?.mode;
-    const opts: AddOpts = { mode: typeof mode === "string" ? mode : undefined };
-    try {
-      opts.eState = leaf.getEphemeralState();
-    } catch {
-      /* deferred view */
-    }
-    try {
-      opts.history = leaf.history?.serialize?.();
-    } catch {
-      /* internal API changed */
-    }
-    return opts;
   }
 
   /**
@@ -801,7 +691,7 @@ export default class EditorLanesPlugin extends Plugin {
   }
 
   /**
-   * A note about to open in a main-area leaf goes to a lane instead (lanes only), and nothing ever replaces a
+   * A note about to open from a lanes tab goes to a lane instead (see shouldRoute), and nothing ever replaces a
    * card's note or a lanes tab: a note opened into a lanes tab (a file dropped on its tab header, a plugin
    * opening into the active leaf) goes into its current lane; an exception or a non-note file opened from a card
    * or into a lanes tab opens as a tab beside the lanes tab.
@@ -903,16 +793,17 @@ export default class EditorLanesPlugin extends Plugin {
     const record = (name: "getLeaf" | "getUnpinnedLeaf") => (next: AnyFn) =>
       function (this: unknown, ...args: unknown[]) {
         const before = ws.activeLeaf;
+        const tab = plugin.sourceTab(before);
         const from = plugin.inputLane(before);
         const fromItem = from ? plugin.inputItem(from) : null;
         const leaf = next.apply(this, args) as WorkspaceLeaf | null;
         if (leaf) {
           plugin.intents.set(leaf, {
+            tab,
             from,
             fromItem,
             link: plugin.linkDepth > 0,
             paneType: name === "getLeaf" ? args[0] : false,
-            wasActive: leaf === before,
             at: Date.now(),
           });
         }
@@ -1410,13 +1301,27 @@ export default class EditorLanesPlugin extends Plugin {
     return (t && lane.items.find(i => i.el.contains(t))) || null;
   }
 
+  /**
+   * The lanes tab an open started at `active` (the active leaf when it picked its leaf) is made from: `active`'s own
+   * (a card or a lanes tab), or, with a sidebar view active (the file explorer, search, bookmarks), the one the
+   * main area showed last. Null: a normal tab (or no lanes tab in view), where opens are Obsidian's.
+   */
+  sourceTab(active: WorkspaceLeaf | null): LanesView | null {
+    const own = this.tabOf(active);
+    if (own || (active && this.inMainArea(active))) return own && this.inMainArea(own.leaf) ? own : null;
+    const recent = this.app.workspace.getMostRecentLeaf();
+    const tab = this.tabOf(recent);
+    return tab && this.inMainArea(tab.leaf) ? tab : null;
+  }
+
   shouldRoute(leaf: WorkspaceLeaf, file: unknown): boolean {
     if (!(file instanceof TFile) || file.extension !== "md") return false;
     const host = this.hostedLeaves.get(leaf);
     if (host) return host.item.file !== file; // never replace a card's note in place
     if (leaf.view instanceof LanesView) return true; // nor a lanes tab
-    if (!this.settings.lanesOnly || this.isExcepted(file)) return false;
-    return this.inMainArea(leaf);
+    if (this.isExcepted(file) || !this.inMainArea(leaf)) return false;
+    // an open made from a lanes tab goes into a lane; from a normal tab it's Obsidian's
+    return !!this.freshIntent(leaf)?.tab;
   }
 
   async route(leaf: WorkspaceLeaf, file: TFile, openState?: OpenViewState) {
@@ -1447,7 +1352,7 @@ export default class EditorLanesPlugin extends Plugin {
     // only so the current note stays open, which a lane does too. Ctrl/Cmd-click and the like still give a new
     // lanes tab. Only a link followed in a card comes from its lane (routing.ts planOpen).
     const creating = !!openState?.eState?.rename;
-    const { from, fromItem, wantNew } = planOpen({ host: host ?? null, intent, creating });
+    const { from, fromItem, newPane } = planOpen({ host: host ?? null, intent, creating });
     // like WorkspaceLeaf.openFile: `active` defaults to whether the picked leaf is the active one
     const opts: AddOpts = {
       focus: openState?.active ?? leaf === ws.activeLeaf,
@@ -1467,22 +1372,22 @@ export default class EditorLanesPlugin extends Plugin {
       if (!done) throw new Error("no lane to open in");
       return;
     }
-    // The empty tab Obsidian made or picked becomes a lanes tab for the note: for a "new tab" open (Ctrl-click,
-    // Open in new tab / window, Split), when it's the tab you were in (Ctrl+T, then the quick switcher), or
-    // when its window has no lanes tab yet.
-    if (
-      !host &&
-      this.isEmptyMainLeaf(leaf) &&
-      (wantNew || (intent?.wasActive && !creating) || !this.recentTabIn(leaf.getContainer()))
-    ) {
+    // Open to the right / in new window from a lanes tab: the empty pane Obsidian made becomes a lanes tab for it
+    if (!host && newPane === "split" && this.isEmptyMainLeaf(leaf)) {
       const tab = await this.newTab(leaf);
       if (!tab?.lanes[0]) throw new Error("no lane to open in"); // route() then opens it normally
       await tab.lanes[0].add(file, { ...opts, after: null });
       return;
     }
-    // a link followed in a lane: "Link clicked in a lane opens in" (next lane by default); else the last-used lane
-    const where: Where = whereFor({ from, wantNew }, this.settings.linkTarget);
-    if (!(await this.openInLane(file, where, from, opts))) throw new Error("no lane to open in");
+    // a link followed in a lane: "Link clicked in a lane opens in" (next lane by default); a new-tab open: the next
+    // lane; else the last-used lane. Counted from the tab's current lane when the open didn't come from a lane.
+    const where: Where = whereFor({ from, newPane }, this.settings.linkTarget);
+    const base = from ?? host?.lane ?? intent?.tab?.currentLane() ?? null;
+    const done =
+      !from && base && where === "last"
+        ? await this.openInLane(file, "same", base, opts)
+        : await this.openInLane(file, where, base, opts);
+    if (!done) throw new Error("no lane to open in");
     this.dropUsedLeaf(leaf);
   }
 
@@ -1498,17 +1403,8 @@ export default class EditorLanesPlugin extends Plugin {
 
   private isEmptyMainLeaf(leaf: WorkspaceLeaf): boolean {
     return (
-      !this.hostedLeaves.has(leaf) &&
-      !!leaf.parent &&
-      leaf.view?.getViewType() === "empty" &&
-      !this.isRestoring(leaf) &&
-      this.inMainArea(leaf)
+      !this.hostedLeaves.has(leaf) && !!leaf.parent && leaf.view?.getViewType() === "empty" && this.inMainArea(leaf)
     );
-  }
-
-  /** A lanes tab Obsidian is still putting back (see `restoring`). */
-  private isRestoring(leaf: WorkspaceLeaf): boolean {
-    return Date.now() < this.restoringUntil && this.restoring.has(leaf) && !(leaf.view instanceof LanesView);
   }
 
   /** In a window's main area (the main window's, or a popout's), not a sidebar. */
@@ -1588,11 +1484,6 @@ export default class EditorLanesPlugin extends Plugin {
   private activeContainer(): WorkspaceContainer {
     const win = typeof activeWindow !== "undefined" ? activeWindow : window;
     return this.popouts().find(w => w.win === win) ?? this.app.workspace.rootSplit;
-  }
-
-  /** The main window's rootSplit and every open popout window (each a WorkspaceContainer). */
-  private windowRoots(): WorkspaceContainer[] {
-    return [this.app.workspace.rootSplit, ...this.popouts()];
   }
 
   /** The open popout windows (with a live `win`). */
@@ -1718,17 +1609,18 @@ export default class EditorLanesPlugin extends Plugin {
   }
 
   /**
-   * An exception (or a file that isn't a note) opened from a card or into a lanes tab: a normal tab right after the
-   * lanes tab in its tab group, else wherever Obsidian puts a new tab.
+   * An exception (or a file that isn't a note, or a note another plugin shows in its own view) opened from a card
+   * or into a lanes tab: a normal tab right after the lanes tab in its tab group, else wherever Obsidian puts a new
+   * tab; the active one unless `active` is false.
    */
-  async openBeside(tab: LanesView, file: TFile, openState?: OpenViewState) {
+  async openBeside(tab: LanesView, file: TFile, openState?: OpenViewState, active = true) {
     const ws = this.app.workspace;
     const group = tab.leaf.parent;
     const leaf =
       group instanceof WorkspaceTabs
         ? ws.createLeafInParent(group, group.children.indexOf(tab.leaf) + 1)
         : ws.getLeaf("tab");
-    await leaf.openFile(file, { ...openState, active: true });
+    await leaf.openFile(file, { ...openState, active });
   }
 
   notePointerIn(lane: Lane) {

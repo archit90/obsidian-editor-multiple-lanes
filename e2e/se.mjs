@@ -1,4 +1,4 @@
-import { MANY, NOTES, eq } from "./common.mjs";
+import { MANY, NOTES, eq, explorerClick } from "./common.mjs";
 import { settingsWin } from "./lib.mjs";
 export const cases = [
   {
@@ -10,11 +10,10 @@ export const cases = [
       );
       await s.close();
       const want = [
-        "Editor lanes only=true",
         "Link clicked in a lane opens in=next",
         "New notes go=top",
         "Note already open in another lane=copy",
-        "Exceptions to lanes only=",
+        "Notes that open in normal tabs=",
         "Default lane layout=50, 50,50",
         "Accordion mode=false",
         "Maximum notes per lane=0",
@@ -28,7 +27,10 @@ export const cases = [
         "Pre-load distance=300",
         "Dropping a note or link onto a note's text=insert",
       ];
-      return { ok: want.every(w => r.includes(w)), note: JSON.stringify(r) };
+      return {
+        ok: want.every(w => r.includes(w)) && !r.some(x => /lanes only/i.test(x)),
+        note: JSON.stringify(r),
+      };
     },
   },
   {
@@ -73,11 +75,10 @@ export const cases = [
   {
     id: "SE-03",
     run: async c => {
-      await c.js(
-        `T.P().settings.lanesOnly=false; await T.P().settingsChanged("routing"); const l=app.workspace.getLeaf("tab"); await l.openFile(T.f(${JSON.stringify(NOTES.README.path)})); await T.sleep(300); T.P().settings.lanesOnly=true; T.P().settings.routeExceptions="README"; await T.P().settingsChanged("routing"); await T.sleep(500); return 1`,
-      );
+      // "Notes that open in normal tabs": typed in the field, applied when it loses focus; README then opens from the
+      // lanes tab as a normal tab beside it
       const s = await settingsWin(c);
-      const ta = `${s.row("Exceptions to lanes only")}.querySelector("textarea")`;
+      const ta = `${s.row("Notes that open in normal tabs")}.querySelector("textarea")`;
       await s.clickEl(ta);
       await s.send("Input.dispatchKeyEvent", {
         type: "rawKeyDown",
@@ -87,21 +88,24 @@ export const cases = [
         modifiers: 2,
       });
       await s.send("Input.insertText", { text: "READ" });
-      await s.sleep(800);
-      const mid = await c.js(`return T.roots()`);
-      await s.send("Input.insertText", { text: "X" });
+      await s.sleep(300);
+      await s.send("Input.insertText", { text: "ME" });
       await s.sleep(200);
       // blur: click the heading
       await s.clickEl(`${s.row("Opening notes")}`);
-      await s.sleep(1200);
-      const after = await c.js(`return {roots: T.roots(), saved: T.P().settings.routeExceptions}`);
+      await s.sleep(800);
       await s.close();
+      await c.js(
+        `app.workspace.setActiveLeaf(app.workspace.getLeavesOfType("editor-lanes")[0], {focus:true}); await T.sleep(200); return 1`,
+      );
+      await explorerClick(c, NOTES.README.path);
+      const after = await c.js(`return {roots: T.roots(), lanes: T.lanes(), saved: T.P().settings.routeExceptions}`);
       return {
         ok:
-          mid.includes("markdown:" + NOTES.README.path) &&
-          !after.roots.includes("markdown:" + NOTES.README.path) &&
-          after.saved === "READX",
-        note: JSON.stringify({ mid, after }),
+          after.saved === "README" &&
+          after.roots.includes("markdown:" + NOTES.README.path) &&
+          !after.lanes.flat().includes(NOTES.README.title),
+        note: JSON.stringify(after),
       };
     },
   },
@@ -123,11 +127,11 @@ export const cases = [
     id: "SE-06",
     run: async c => {
       const r = await c.js(
-        `const P=T.P(); const keep=await P.loadData(); await P.saveData({...keep, lanesOnly:"yes", maxNotesPerLane: 9999, linkTarget: "nowhere", preloadDistance: "200", bogus: 1, layout: "70, 30"}); await app.plugins.disablePlugin("editor-multiple-lanes"); await app.plugins.enablePlugin("editor-multiple-lanes"); await T.sleep(1500); const s=T.P().settings; const out={lanesOnly:s.lanesOnly, max:s.maxNotesPerLane, lt:s.linkTarget, pre:s.preloadDistance, bogus: "bogus" in s, def: s.defaultLayout}; await T.P().saveData(keep); T.P().settings=Object.assign(T.P().settings, keep); return out`,
+        `const P=T.P(); const keep=await P.loadData(); await P.saveData({...keep, lanesOnly:"yes", maxNotesPerLane: 9999, linkTarget: "nowhere", preloadDistance: "200", bogus: 1, layout: "70, 30"}); await app.plugins.disablePlugin("editor-multiple-lanes"); await app.plugins.enablePlugin("editor-multiple-lanes"); await T.sleep(1500); const s=T.P().settings; const out={lanesOnly:"lanesOnly" in s, max:s.maxNotesPerLane, lt:s.linkTarget, pre:s.preloadDistance, bogus: "bogus" in s, def: s.defaultLayout}; await T.P().saveData(keep); T.P().settings=Object.assign(T.P().settings, keep); return out`,
       );
       return {
         ok:
-          r.lanesOnly === true && r.max === 0 && r.lt === "next" && r.pre === 200 && !r.bogus && r.def === "50, 50,50",
+          r.lanesOnly === false && r.max === 0 && r.lt === "next" && r.pre === 200 && !r.bogus && r.def === "50, 50,50",
         note: JSON.stringify(r),
       };
     },

@@ -38,9 +38,8 @@ export const cases = [
       log.openNoteR = (await st(c)).lanes;
       log.newTab = await pal(c, "Editor Multiple Lanes: Open current note in a new lanes tab");
       log.newTabR = await c.js(`return {n: T.tabs().length, a: T.active()}`);
-      log.toggle = await pal(c, "Editor Multiple Lanes: Toggle editor lanes only");
-      log.toggleR = await c.js(`return T.P().settings.lanesOnly`);
-      await pal(c, "Editor Multiple Lanes: Toggle editor lanes only");
+      // the lanes-only setting and its toggle are gone
+      log.toggleGone = await c.js(`return !app.commands.findCommand("editor-multiple-lanes:toggle-lanes-only")`);
       const ok =
         eq(log.pinR, [`P:${tB}`, tA]) &&
         eq(log.nextR[1], [tA]) &&
@@ -49,7 +48,7 @@ export const cases = [
         eq(log.closeR, [`P:C:${tB}`]) &&
         log.openNoteR.flat().includes(tD) &&
         log.newTabR.n === 2 &&
-        log.toggleR === false;
+        log.toggleGone;
       return { ok, note: JSON.stringify(log) };
     },
   },
@@ -69,7 +68,7 @@ export const cases = [
     id: "CM-03",
     run: async c => {
       await c.js(
-        `T.P().settings.lanesOnly=false; await T.P().settingsChanged("routing"); const l=app.workspace.getLeaf("tab"); await l.openFile(T.f(${JSON.stringify(A)})); app.workspace.setActiveLeaf(l,{focus:true}); await T.sleep(300); app.commands.executeCommandById("editor-multiple-lanes:open-current"); await T.sleep(800); return 1`,
+        `const l=await T.inTab(${JSON.stringify(A)}); app.workspace.setActiveLeaf(l,{focus:true}); await T.sleep(300); app.commands.executeCommandById("editor-multiple-lanes:open-current"); await T.sleep(800); return 1`,
       );
       const s = await st(c);
       return {

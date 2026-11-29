@@ -9,8 +9,10 @@ scrollable, fully editable notes ("cards"), so you can work on many notes in one
   stacked lanes in the middle. A default layout in settings, or one per tab; draggable dividers.
 - **Cards** are real Obsidian editors (Live Preview, Source, Reading view) with a header to collapse, pin,
   rename, switch mode or close. Drag cards between lanes. "Compact editor layout" trims the white space above and below the text in each card.
-- **Where notes open:** optionally every note opens in a lane ("Editor lanes only", with exceptions); a link
-  clicked in a lane opens in the next lane; Shift-click and menus for "Open in editor lane".
+- **Lanes tabs sit beside normal tabs:** make one with the ribbon button or the "New lanes tab" command (give it a
+  hotkey); Ctrl+T and "+" stay normal blank tabs. Notes opened from a lanes tab go into its lanes (a link to the next
+  lane, Ctrl/Cmd-click to a new card in the next lane); from a normal tab Obsidian works as usual. Canvases,
+  drawings, PDFs and the notes you list open as normal tabs beside it. Shift-click and menus for "Open in editor lane".
 - **Tidy lanes:** accordion mode, a maximum number of notes per lane, auto-collapse.
 - Lanes tabs are saved with the workspace, survive "Undo close tab" and Workspaces, and get a random name
   you can change.

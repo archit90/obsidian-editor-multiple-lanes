@@ -1,4 +1,4 @@
-import { A, DIR, NOTES, MOD, openIn, st, tA } from "./common.mjs";
+import { A, DIR, NOTES, MOD, eq, openIn, st, tA } from "./common.mjs";
 const item = (lane, i) => `T.tab().lanes[${lane}].items[${i}]`;
 const STAMPED = NOTES.STAMPED;
 export const cases = [
@@ -128,10 +128,10 @@ export const cases = [
       await openIn(c, notes[0], 0);
       const on = await folded(notes[0]);
       c.shot("CD-03c");
-      // the fold isn't saved: with the card closed, the note in a normal tab (routing to lanes off for it) shows its
+      // the fold isn't saved: with the card closed, the note in a normal tab (opened from a blank tab) shows its
       // properties (while a card has the note open, Obsidian starts another view of it from the card's state)
       const tab = await c.js(
-        `const lane=T.tab().lanes[0]; const it=lane.items.find(i=>i.file.path===${JSON.stringify(notes[0])}); lane.close(it); await T.sleep(300); const was=T.P().settings.lanesOnly; T.P().settings.lanesOnly=false; await T.P().settingsChanged("routing"); const l=app.workspace.getLeaf("tab"); await l.openFile(T.f(${JSON.stringify(notes[0])})); await T.sleep(600); const inLanes=!!l.view.containerEl.closest(".lanes-view"); const m=l.view.containerEl.querySelector(".metadata-container"); const r=inLanes? "in lanes" : m.classList.contains("is-collapsed"); l.detach(); T.P().settings.lanesOnly=was; await T.P().settingsChanged("routing"); return r`,
+        `const lane=T.tab().lanes[0]; const it=lane.items.find(i=>i.file.path===${JSON.stringify(notes[0])}); lane.close(it); await T.sleep(300); const l=await T.inTab(${JSON.stringify(notes[0])}); await T.sleep(300); const inLanes=!!l.view.containerEl.closest(".lanes-view"); const m=l.view.containerEl.querySelector(".metadata-container"); const r=inLanes? "in lanes" : m.classList.contains("is-collapsed"); l.detach(); return r`,
       );
       // fold off: unfolded
       await set(true, false);
@@ -262,7 +262,8 @@ export const cases = [
       await c.clickEl(`${item(0, 0)}.titleEl`, { mods: MOD.ctrl, wait: 1000 });
       const s = await st(c);
       return {
-        ok: s.roots.length === 2 && s.active.startsWith(`card:${tA}@0`),
+        // Ctrl/Cmd-click on a card's name: a new card in the next lane
+        ok: s.roots.length === 1 && s.active.startsWith(`card:${tA}@1`) && eq(s.lanes, [[tA], [tA], []]),
         note: JSON.stringify(s),
       };
     },

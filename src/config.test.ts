@@ -9,8 +9,8 @@ describe("loadSettings", () => {
     expect(loadSettings("junk")).toEqual(DEFAULTS);
   });
   it("keeps an older file's settings and fills in the new ones", () => {
-    const s = loadSettings({ lanesOnly: false });
-    expect(s.lanesOnly).toBe(false);
+    const s = loadSettings({ showFolder: false });
+    expect(s.showFolder).toBe(false);
     expect(s.linkTarget).toBe("next");
     expect(s.preloadDistance).toBe(300);
   });
@@ -34,10 +34,14 @@ describe("loadSettings", () => {
     expect("old" in loadSettings({ old: 1 })).toBe(false);
   });
   it("drops the removed Navigator tab's settings", () => {
-    const s = loadSettings({ navigatorTab: false, navigatorClosed: true, lanesOnly: false });
+    const s = loadSettings({ navigatorTab: false, navigatorClosed: true, showFolder: false });
     expect("navigatorTab" in s).toBe(false);
     expect("navigatorClosed" in s).toBe(false);
-    expect(s.lanesOnly).toBe(false);
+    expect(s.showFolder).toBe(false);
+  });
+  it("drops the removed lanes-only setting (the active tab decides now)", () => {
+    expect("lanesOnly" in loadSettings({ lanesOnly: false })).toBe(false);
+    expect("lanesOnly" in loadSettings({ lanesOnly: true })).toBe(false);
   });
   it("has a valid default layout", () => {
     expect(parseLayout(DEFAULTS.defaultLayout).ok).toBe(true);

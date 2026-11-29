@@ -291,7 +291,14 @@ export class Lane {
     this.updateEmpty();
     if (!it.leaf && opts.mode) it.pending = { ...it.pending, mode: opts.mode };
     if (isNew) this.closeOverLimit(it);
-    await this.setCollapsed(it, false);
+    it.focusOnOpen = opts.focus !== false;
+    try {
+      await this.setCollapsed(it, false);
+    } finally {
+      it.focusOnOpen = false;
+    }
+    // its note opened in another plugin's view and went to a tab of its own (see mount)
+    if (!this.items.includes(it)) return;
     this.afterExpand(it);
     if (opts.index === undefined) this.scrollToItem(it);
     if (opts.focus !== false) this.tab.showLane(this); // phones: switch to this lane
@@ -420,13 +427,12 @@ export class Lane {
     bodyEl.addEventListener("pointerdown", () => {
       if (!it.collapsed && !it.leaf) void this.mount(it);
     });
-    // title: edit it to rename the note, like Obsidian's inline title. Ctrl/Cmd-click opens the note instead
-    // (a new lanes tab; with lanes only off, a new tab).
+    // title: edit it to rename the note, like Obsidian's inline title. Ctrl/Cmd-click opens the note instead, as
+    // "open in new tab" does from a lanes tab: a new card in the next lane.
     titleEl.addEventListener("mousedown", e => {
       if (!Keymap.isModEvent(e)) return;
       e.preventDefault();
-      if (this.plugin.settings.lanesOnly) void this.plugin.openInLane(it.file, "newTab", this, { focus: true });
-      else void this.app.workspace.getLeaf("tab").openFile(it.file);
+      void this.plugin.openInLane(it.file, "next", this, { focus: true });
     });
     titleEl.addEventListener("focus", () => {
       // kept across a window blur / refocus, so a half-typed name is still compared with the original
@@ -1071,6 +1077,16 @@ export class Lane {
       });
       // unmounted (and maybe mounted again) while the note opened: this leaf goes (see `opening`)
       if (it.leaf !== leaf) return;
+      // Another plugin shows this note in its own view (an Excalidraw drawing, .excalidraw.md; a Kanban board),
+      // which has no height of its own in a card and so shows nothing: the card closes and the note opens as a
+      // normal tab beside the lanes tab, the active one when the open was meant to show it
+      if (!(leaf.view instanceof MarkdownView)) {
+        const active = !!it.focusOnOpen;
+        this.plugin.ownViewNotes.add(it.file); // so that tab isn't routed back into a lane
+        this.close(it);
+        await this.plugin.openBeside(this.tab, it.file, undefined, active);
+        return;
+      }
       it.pending = null;
       const s = this.plugin.settings;
       if (it.propsFold === undefined && s.compactEditor && s.foldProperties) it.propsFold = "auto";

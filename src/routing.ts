@@ -16,27 +16,37 @@ export interface OpenPlan<L, I> {
   from: L | null;
   /** The card in `from` it came from, for "New notes go: right after the note it was opened from". */
   fromItem: I | null;
-  /** A "new tab" open (Ctrl/Cmd-click, middle-click, Open in new tab / window, Split): a new lanes tab. */
-  wantNew: boolean;
+  /**
+   * A "new pane" open made from a lanes tab: "tab" (Ctrl/Cmd-click, middle-click, Open in new tab) gives a new card
+   * in the next lane; "split" (Open to the right, Open in new window) a new lanes tab in that pane. Null: a plain open.
+   */
+  newPane: "tab" | "split" | null;
 }
 
 /**
  * Where an open comes from. Only a link followed in a card (an open made inside workspace.openLinkText while the
  * input was in that card), or an open aimed at a card's own leaf, comes from a lane. Anything else started while
  * the caret is in a card (Ctrl/Cmd+N, a template, a hotkey) is an open from outside the lanes and goes to the
- * last-used lane. A new note never asks for a new lanes tab: Obsidian opens it in a new tab only so the current
- * note stays open, which a lane does anyway.
+ * last-used lane. A new note never asks for a new pane: Obsidian opens it in a new tab only so the current note
+ * stays open, which a lane does anyway.
  */
 export function planOpen<L, I>(s: OpenSource<L, I>): OpenPlan<L, I> {
   const p = s.intent?.paneType;
-  const wantNew = !s.host && !s.creating && (p === "tab" || p === true || p === "split" || p === "window");
-  if (s.host) return { from: s.host.lane, fromItem: s.host.item, wantNew };
-  if (s.intent?.link && !s.creating) return { from: s.intent.from, fromItem: s.intent.fromItem, wantNew };
-  return { from: null, fromItem: null, wantNew };
+  const asks = !s.host && !s.creating;
+  const newPane =
+    asks && (p === "tab" || p === true) ? "tab" : asks && (p === "split" || p === "window") ? "split" : null;
+  if (s.host) return { from: s.host.lane, fromItem: s.host.item, newPane };
+  if (s.intent?.link && !s.creating) return { from: s.intent.from, fromItem: s.intent.fromItem, newPane };
+  return { from: null, fromItem: null, newPane };
 }
 
-/** The lane choice for a routed open: a new lanes tab, "Link clicked in a lane opens in" for a link, else the last-used lane. */
-export function whereFor(plan: { from: unknown; wantNew: boolean }, linkTarget: Where): Where {
-  if (plan.wantNew) return "newTab";
+/**
+ * The lane choice for a routed open: a new lanes tab for a split / window, the next lane for a new tab, "Link
+ * clicked in a lane opens in" for a link, else the last-used lane. The caller supplies the lane "next" and "last"
+ * count from when the open didn't come from one (the current lane of the lanes tab it was made in).
+ */
+export function whereFor(plan: { from: unknown; newPane: "tab" | "split" | null }, linkTarget: Where): Where {
+  if (plan.newPane === "split") return "newTab";
+  if (plan.newPane === "tab") return "next";
   return plan.from ? linkTarget : "last";
 }

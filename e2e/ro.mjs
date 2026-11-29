@@ -67,20 +67,22 @@ export const cases = [
       await openIn(c, A, 0);
       await clickLinkIn(c, A, L1, MOD.ctrl);
       let s = await st(c);
-      const t1 = s.roots.length === 2 && s.active.startsWith(`card:${L1}`);
+      // Ctrl/Cmd-click and middle-click (new-tab opens from a lanes tab): a new card in the next lane
+      const t1 = s.roots.length === 1 && s.active.startsWith(`card:${L1}@1`);
       const s1 = JSON.stringify(s);
       await c.js(
         `app.workspace.setActiveLeaf(app.workspace.getLeavesOfType("editor-lanes")[0],{focus:true}); await T.sleep(300); return 1`,
       );
       await clickLinkIn(c, A, L2, 0, "middle");
       s = await st(c);
-      const t2 = s.roots.length === 3 && s.active.startsWith(`card:${L2}@0`);
+      const t2 = s.roots.length === 1 && s.active.startsWith(`card:${L2}@1`);
       await c.js(
         `app.workspace.setActiveLeaf(app.workspace.getLeavesOfType("editor-lanes")[0],{focus:true}); await T.sleep(300); return 1`,
       );
       await clickLinkIn(c, A, L3, MOD.shift | MOD.alt);
       s = await st(c);
-      const t3 = s.roots.length === 4 && s.active.startsWith(`card:${L3}`);
+      // Shift+Alt-click: a new lanes tab
+      const t3 = s.roots.length === 2 && s.active.startsWith(`card:${L3}@0`);
       return { ok: t1 && t2 && t3, note: `ctrl=${t1} ${s1} middle=${t2} shift+alt=${t3} ${JSON.stringify(s)}` };
     },
   },

@@ -26,7 +26,9 @@ export const cases = [
   {
     id: "RO-16",
     run: async c => {
-      await c.js(`T.P().settings.lanesOnly=false; await T.P().settingsChanged("routing"); return 1`);
+      // a blank tab (Ctrl+T) stays a normal tab, and a note opened from it is Obsidian's
+      await c.key("t", { ctrl: true });
+      await c.sleep(600);
       await explorerClick(c, A);
       let s = await st(c);
       const t1 = s.roots.includes("markdown:" + A) && eq(s.lanes, [[], [], []]);
@@ -37,15 +39,16 @@ export const cases = [
       );
       s = await st(c);
       const t2 = s.lanes.flat().includes(L1);
-      // pin a second tab; turn lanes only on: unpinned note tab swept, pinned stays
+      // back in the lanes tab, the same explorer click goes into a lane; the normal tab stays as it is
       await c.js(
-        `const l=app.workspace.getLeaf("tab"); await l.openFile(T.f(${JSON.stringify(B)})); l.setPinned(true); await T.sleep(300); T.P().settings.lanesOnly=true; await T.P().settingsChanged("routing"); await T.sleep(1200); return 1`,
+        `app.workspace.setActiveLeaf(app.workspace.getLeavesOfType("editor-lanes")[0], {focus:true}); await T.sleep(200); return 1`,
       );
+      await explorerClick(c, B);
       s = await st(c);
-      const t3 = !s.roots.includes("markdown:" + A) && s.roots.includes("markdown:" + B) && s.lanes.flat().includes(tA);
+      const t3 = s.roots.includes("markdown:" + A) && s.lanes.flat().includes(tB) && !s.roots.includes("markdown:" + B);
       return {
         ok: t1 && t2 && t3,
-        note: `off→tab ${t1}; shift-click→lane ${t2}; on→swept, pinned stays ${t3}; ${JSON.stringify(s)}`,
+        note: `blank tab→normal tab ${t1}; shift-click→lane ${t2}; from the lanes tab→lane, the tab stays ${t3}; ${JSON.stringify(s)}`,
       };
     },
   },
@@ -58,17 +61,19 @@ export const cases = [
       const s = await st(c);
       return {
         ok:
-          s.roots.length === 2 &&
+          s.roots.length === 1 &&
           s.roots.every(r => r.startsWith("editor-lanes")) &&
-          s.active.startsWith(`card:${tA}@0`),
-        note: "getLeaf('tab').openFile = a 'new' open → new lanes tab; " + JSON.stringify(s),
+          s.active.startsWith(`card:${tA}@1`),
+        note:
+          "getLeaf('tab').openFile from a lanes tab = a new-tab open → a new card in the next lane; " +
+          JSON.stringify(s),
       };
     },
   },
   {
     id: "RO-17b",
     run: async c => {
-      // a tab created without openFile (setViewState directly, as Workspaces / some plugins do)
+      // a tab created without openFile (setViewState directly, as Workspaces / some plugins do): left as it is
       await c.js(
         `const l=app.workspace.getLeaf("tab"); await l.setViewState({type:"markdown", state:{file:${JSON.stringify(B)}, mode:"preview"}}); await T.sleep(3000); return 1`,
       );
@@ -77,7 +82,11 @@ export const cases = [
         `const it=T.tab().lanes.flatMap(l=>l.items).find(i=>i.file.basename===${JSON.stringify(tB)}); return it && it.leaf?.getViewState().state.mode`,
       );
       return {
-        ok: s.roots.length === 1 && s.lanes.flat().includes(tB) && mode === "preview",
+        ok:
+          s.roots.length === 2 &&
+          s.roots.includes("markdown:" + B) &&
+          !s.lanes.flat().includes(tB) &&
+          mode === undefined,
         note: "mode=" + mode + " " + JSON.stringify(s),
       };
     },
@@ -176,9 +185,9 @@ export const cases = [
       await c.js(
         `const l=app.workspace.getLeaf("tab"); await l.openFile(T.f(${JSON.stringify(C)})); await T.sleep(1600); return 1`,
       );
-      // a card with history: lanes only off, follow a link in a tab, then turn it on (the tab is swept with it)
+      // a card with history (lane.add's history option): a tab's back / forward history A → D, given to D's card
       await c.js(
-        `T.P().settings.lanesOnly=false; await T.P().settingsChanged("routing"); const l=app.workspace.getLeaf("tab"); await l.openFile(T.f(${JSON.stringify(A)})); await l.openFile(T.f(${JSON.stringify(D)})); app.workspace.setActiveLeaf(l,{focus:true}); await T.sleep(2100); T.P().settings.lanesOnly=true; await T.P().settingsChanged("routing"); await T.sleep(1000); return 1`,
+        `const l=await T.inTab(${JSON.stringify(A)}); await l.openFile(T.f(${JSON.stringify(D)})); await T.sleep(300); const h=l.history.serialize(); l.detach(); await T.tab().lanes[0].add(T.f(${JSON.stringify(D)}), {history: h, focus: true}); await T.sleep(800); return 1`,
       );
       s = await st(c);
       const moved = s.lanes.flat().includes(tD);
@@ -249,6 +258,83 @@ export const cases = [
       );
       for (const p of made) await c.js(`const f=T.f(${JSON.stringify(p)}); if(f) await app.vault.delete(f); return 1`);
       return { ok: r?.lane === 0, note: JSON.stringify({ r, made }) };
+    },
+  },
+  {
+    id: "RO-27",
+    run: async c => {
+      // Ctrl/Cmd-click in the file explorer while the lanes tab is the main area's tab: a new card in the next lane
+      await openIn(c, A, 0);
+      await explorerClick(c, B, MOD.ctrl);
+      const s = await st(c);
+      return {
+        ok: s.roots.length === 1 && s.active === `card:${tB}@1` && eq(s.lanes, [[tA], [tB], []]),
+        note: JSON.stringify(s),
+      };
+    },
+  },
+  {
+    id: "RO-28",
+    run: async c => {
+      // no lanes tab: notes open in normal tabs, and no lanes tab is made for them (also not for Ctrl+T)
+      await c.js(
+        `for (const l of app.workspace.getLeavesOfType("editor-lanes")) l.detach(); await T.sleep(300); return 1`,
+      );
+      await explorerClick(c, A);
+      await c.key("t", { ctrl: true });
+      await c.sleep(600);
+      await explorerClick(c, B);
+      const roots = await c.js(`return T.roots()`);
+      return {
+        ok:
+          roots.every(r => !r.startsWith("editor-lanes")) &&
+          roots.includes("markdown:" + A) &&
+          roots.includes("markdown:" + B),
+        note: JSON.stringify(roots),
+      };
+    },
+  },
+  {
+    id: "RO-29",
+    run: async c => {
+      // a canvas made from the lanes tab ("Create new canvas"): a normal tab right after the lanes tab
+      const before = await c.js(`return app.vault.getFiles().filter(f=>f.extension==="canvas").map(f=>f.path)`);
+      await c.js(`app.commands.executeCommandById("canvas:new-file"); await T.sleep(1500); return 1`);
+      const r = await c.js(
+        `const ws=app.workspace; const a=ws.activeLeaf; const g=a.parent; const lanes=ws.getLeavesOfType("editor-lanes")[0]; return {active: a.view.getViewType(), file: a.view.file?.path, next: g.children.indexOf(a) === g.children.indexOf(lanes) + 1, roots: T.roots()}`,
+      );
+      if (r.file && !before.includes(r.file))
+        await c.js(`await app.vault.delete(T.f(${JSON.stringify(r.file)})); return 1`);
+      return { ok: r.active === "canvas" && r.next, note: JSON.stringify(r) };
+    },
+  },
+  {
+    id: "RO-30",
+    needs: ["obsidian-excalidraw-plugin"],
+    run: async c => {
+      // a note another plugin shows in its own view (an Excalidraw drawing, .excalidraw.md) made from the lanes tab:
+      // it doesn't stay in a card (which would show nothing) but opens as a normal tab, the active one; opened
+      // again from the lanes tab it goes straight to a tab
+      const r = await c.js(`const ws=app.workspace;
+        app.commands.executeCommandById("obsidian-excalidraw-plugin:excalidraw-autocreate"); await T.sleep(3000);
+        const a=ws.activeLeaf; const file=a.view.file?.path; const first={view: a.view.getViewType(), card: T.P().hostedLeaves.has(a), main: T.P().inMainArea(a), lanes: T.lanes()};
+        a.detach(); ws.setActiveLeaf(ws.getLeavesOfType("editor-lanes")[0],{focus:true}); await T.sleep(300);
+        await ws.getLeaf(false).openFile(T.f(file)); await T.sleep(2500);
+        const b=ws.activeLeaf; const again={view: b.view.getViewType(), card: T.P().hostedLeaves.has(b), lanes: T.lanes()};
+        b.detach(); await app.vault.delete(T.f(file));
+        return {file, first, again}`);
+      const empty = l => l.every(x => x.length === 0);
+      return {
+        ok:
+          r.first.view === "excalidraw" &&
+          !r.first.card &&
+          r.first.main &&
+          empty(r.first.lanes) &&
+          r.again.view === "excalidraw" &&
+          !r.again.card &&
+          empty(r.again.lanes),
+        note: JSON.stringify(r),
+      };
     },
   },
 ];

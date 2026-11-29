@@ -8,7 +8,7 @@ import { describeLayout, parseLayout } from "./layout";
 type NumberKey = keyof typeof LIMITS;
 /**
  * What has to be redone when a setting changes (see EditorLanesPlugin.settingsChanged): nothing (read when used),
- * the cards' looks, the default layout, routing (exceptions, lanes only), Backlinks Full View's panes, or all.
+ * the cards' looks, the default layout, routing (the exceptions), Backlinks Full View's panes, or all.
  */
 export type Refresh = "none" | "looks" | "layout" | "routing" | "backlinks" | "all";
 
@@ -103,20 +103,13 @@ export class LanesSettingTab extends PluginSettingTab {
       });
     }
 
-    new Setting(el)
-      .setName("Editor lanes only")
-      .setDesc(
-        "Every note opened in a main area (any window) goes into a lane of a lanes tab instead of its own tab, and an empty tab (Ctrl+T, +) becomes a lanes tab. Other views (canvas, PDF, graph…) and the exceptions below open as normal tabs. Off: notes open in normal tabs, and lanes are only filled by Shift-click, drag and drop, or the menus.",
-      )
-      .addToggle(t => t.setValue(this.s.lanesOnly).onChange(v => this.set("lanesOnly", v, "routing")));
-
     // ---------- Opening notes ----------
     new Setting(el).setName("Opening notes").setHeading();
     this.choice(
       el,
       "linkTarget",
       "Link clicked in a lane opens in",
-      "Where a link followed inside a lane goes. Next lane: the next one in its tab (columns left to right, top to bottom within a column), from the last back to the first. Ctrl/Cmd-click, middle-click and Shift+Alt-click open a new lanes tab instead.",
+      "Where a link followed inside a lane goes. Next lane: the next one in its tab (columns left to right, top to bottom within a column), from the last back to the first. Ctrl/Cmd-click, middle-click and Open in new tab always open a new card in the next lane; Shift+Alt-click opens a new lanes tab.",
       { next: "Next lane (sliding panes)", same: "Same lane", last: "Last-used lane of the tab" },
       "none",
     );
@@ -141,16 +134,16 @@ export class LanesSettingTab extends PluginSettingTab {
       "none",
     );
     new Setting(el)
-      .setName("Exceptions to lanes only")
+      .setName("Notes that open in normal tabs")
       .setDesc(
-        "Notes matching these open in normal tabs even with lanes only on (a link to one followed in a lane opens as a tab next to the lanes tab). One per line: a folder (Templates/), a note path or name, or a pattern like *.excalidraw.md (* stays in one folder, ** crosses folders).",
+        "Notes matching these open in a normal tab even when opened from a lanes tab (it opens right after the lanes tab). One per line: a folder (Templates/), a note path or name, or a pattern like *.excalidraw.md (* stays in one folder, ** crosses folders).",
       )
       .addTextArea(t => {
         t.inputEl.rows = 4;
         t.inputEl.addClass("lane-setting-textarea");
         t.setPlaceholder("Templates/\n*.excalidraw.md");
         t.setValue(this.s.routeExceptions);
-        // applied when the field loses focus: a half-typed pattern would move matching tabs into lanes
+        // applied when the field loses focus, not on every key
         t.onChange(v => this.set("routeExceptions", v, "none"));
         t.inputEl.addEventListener("blur", () => void this.plugin.settingsChanged("routing"));
       });

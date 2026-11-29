@@ -83,7 +83,8 @@ export const cases = [
     id: "BF-03",
     run: async c => {
       // a plain click on a link in a BFV pane under a card (in the editor's sizer, where BFV puts its panes): a link
-      // followed in that card, so the next lane; Ctrl/Cmd-click and middle-click: a new lanes tab. Reading view too.
+      // followed in that card, so the next lane; Ctrl/Cmd-click and middle-click (a new-tab open from a lanes tab): a
+      // new card in the next lane too. Reading view too.
       await openIn(c, A, 0);
       await c.js(`${bfvLike(`${card(0, 0)}.el.querySelector(".cm-sizer")`, "el-bf03")}; return 1`);
       await c.clickEl(linkIn("el-bf03"), { wait: 1200 });
@@ -94,13 +95,13 @@ export const cases = [
       );
       await c.clickEl(linkIn("el-bf03b"), { mods: MOD.ctrl, wait: 1200 });
       s = await st(c);
-      const ctrl = s.roots.length === 2 && s.active.startsWith(`card:${L3.title}@0`);
+      const ctrl = s.roots.length === 1 && s.active.startsWith(`card:${L3.title}@1`);
       await c.js(
         `app.workspace.setActiveLeaf(app.workspace.getLeavesOfType("editor-lanes")[0],{focus:true}); await T.sleep(300); ${bfvLike(`${card(0, 0)}.el.querySelector(".cm-sizer")`, "el-bf03c")}; return 1`,
       );
       await c.clickEl(linkIn("el-bf03c"), { button: "middle", wait: 1200 });
       s = await st(c);
-      const middle = s.roots.length === 3;
+      const middle = s.roots.length === 1 && s.active.startsWith(`card:${L3.title}@1`);
       // Reading view: BFV puts the pane in the renderer's footer
       await c.js(
         `app.workspace.setActiveLeaf(app.workspace.getLeavesOfType("editor-lanes")[0],{focus:true}); await T.sleep(200); const l=T.tab().lanes[0]; await l.setView(l.items[0],{mode:"preview"}); await T.sleep(800); for (const it of [...T.tab().lanes[1].items]) T.tab().lanes[1].close(it); ${bfvLike(`${card(0, 0)}.leaf.view.previewMode.renderer.footer.el`, "el-bf03d")}; return 1`,
@@ -157,8 +158,8 @@ export const cases = [
     run: async c => {
       // what other plugins' test suites may use (SPEC.md, Working with other plugins), and that it behaves so
       const r = await c.js(`const P=app.plugins.plugins["editor-multiple-lanes"]; const ws=app.workspace;
-        const types={lanesOnly: typeof P.settings.lanesOnly, showBacklinks: typeof P.settings.showBacklinks, routeExceptions: typeof P.settings.routeExceptions, saveSettings: typeof P.saveSettings, settingsChanged: typeof P.settingsChanged};
-        const saved={lanesOnly: P.settings.lanesOnly, routeExceptions: P.settings.routeExceptions, showBacklinks: P.settings.showBacklinks};
+        const types={showBacklinks: typeof P.settings.showBacklinks, routeExceptions: typeof P.settings.routeExceptions, saveSettings: typeof P.saveSettings, settingsChanged: typeof P.settingsChanged};
+        const saved={routeExceptions: P.settings.routeExceptions, showBacklinks: P.settings.showBacklinks};
         try {
           const lanes=ws.getLeavesOfType("editor-lanes")[0]; ws.setActiveLeaf(lanes,{focus:true}); await T.sleep(200);
           await ws.getLeaf(false).openFile(T.f(${JSON.stringify(A)})); await T.sleep(800);
@@ -174,15 +175,14 @@ export const cases = [
           // showBacklinks: settingsChanged("backlinks") updates data-bfv-skip; saveSettings alone doesn't
           P.settings.showBacklinks=false; await P.saveSettings(); const afterSave=T.tab().contentEl.getAttribute("data-bfv-skip");
           await P.settingsChanged("backlinks"); const afterChanged=T.tab().contentEl.getAttribute("data-bfv-skip");
-          // lanes only off, applied with settingsChanged("routing"): notes open in normal tabs
-          P.settings.lanesOnly=false; await P.settingsChanged("routing"); const t2=ws.getLeaf("tab"); await t2.openFile(T.f(${JSON.stringify(C)})); await T.sleep(600);
+          // a note opened from a normal tab (a blank tab active): a normal tab
+          const t2=await T.inTab(${JSON.stringify(C)});
           const offTab=t2.view?.getViewType()==="markdown" && !t2.view.containerEl.closest(".lanes-view");
           return {types, found, mode, excepted, afterSave, afterChanged, offTab};
         } finally { Object.assign(P.settings, saved); await P.settingsChanged("all"); }`);
       const t = r.types;
       return {
         ok:
-          t.lanesOnly === "boolean" &&
           t.showBacklinks === "boolean" &&
           t.routeExceptions === "string" &&
           t.saveSettings === "function" &&

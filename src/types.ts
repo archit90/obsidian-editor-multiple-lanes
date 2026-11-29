@@ -1,6 +1,7 @@
 import type { TFile, WorkspaceLeaf } from "obsidian";
 import type { HostSplit } from "./hosting";
 import type { Lane } from "./lane";
+import type { LanesView } from "./lanes-view";
 
 /** A lanes tab: one Obsidian tab holding every lane of its layout. */
 export const VIEW_TYPE = "editor-lanes";
@@ -14,8 +15,6 @@ export const OLD_NAV_VIEW_TYPE = "editor-lanes-navigator";
 export const SWALLOW_MS = 700; // after a shift-mousedown we handled, ignore the matching mouseup/click
 /** An open is matched to the getLeaf call that picked its leaf within this time. */
 export const INTENT_MS = 2000;
-/** How long after the plugin is enabled at runtime its lanes tabs may still be on their way back. */
-export const RESTORE_MS = 5000;
 
 export interface ItemData {
   path: string;
@@ -83,6 +82,8 @@ export interface Item {
    * hand (then Obsidian keeps that, as in a tab). Unset until the card first mounts its note.
    */
   propsFold?: "auto" | "user";
+  /** Set by an open that focuses the card while its note mounts: a note shown in another plugin's view goes to a tab, active. */
+  focusOnOpen?: boolean;
   /** "Couldn't open this note.", shown after a failed mount until the next one starts. */
   errorEl?: HTMLElement | null;
 }
@@ -92,6 +93,11 @@ export type Where = "last" | "next" | "newTab" | "same";
 
 /** Recorded by the getLeaf wrappers: where the open that will use this leaf came from. */
 export interface Intent {
+  /**
+   * The lanes tab the open was made from: the active leaf is a card or a lanes tab, or (a sidebar active: the
+   * file explorer, search) the main area's most recent tab is. Null: made from a normal tab, Obsidian's own open.
+   */
+  tab: LanesView | null;
   from: Lane | null;
   /** The card in `from` the open came from (a link followed in it), for "New notes go: after". */
   fromItem: Item | null;
@@ -102,8 +108,6 @@ export interface Intent {
    */
   link: boolean;
   paneType: unknown;
-  /** The picked leaf was already the active one (getUnpinnedLeaf reused it, e.g. an empty tab you're in). */
-  wasActive: boolean;
   at: number;
 }
 

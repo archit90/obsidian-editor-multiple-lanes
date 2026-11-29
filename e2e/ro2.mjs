@@ -31,12 +31,13 @@ export const cases = [
       await quick(c, tB);
       await c.sleep(300);
       const s = await st(c);
+      // Ctrl+T gives Obsidian's blank tab, and a note opened from it stays there (a normal tab)
       return {
         ok:
-          s.roots.length === 2 &&
-          s.roots.every(r => r.startsWith("editor-lanes")) &&
-          s.active.startsWith(`card:${tB}@0`) &&
-          s.lanes[0][0] === tB,
+          mid.includes("empty:") &&
+          eq(s.roots, ["editor-lanes:" + s.roots[0].slice("editor-lanes:".length), "markdown:" + B]) &&
+          s.active === "markdown:" + B &&
+          eq(s.lanes, [[], [], []]),
         note: "mid=" + JSON.stringify(mid) + " " + JSON.stringify(s),
       };
     },
@@ -54,10 +55,11 @@ export const cases = [
       );
       await c.key("w", { ctrl: true });
       await c.sleep(800);
-      s = await st(c);
+      // the lanes tab, the last tab, closes: Obsidian's blank tab is left, and stays one
+      const roots = await c.js(`return T.roots()`);
       return {
-        ok: t1 && s.roots.length === 1 && s.roots[0].startsWith("editor-lanes"),
-        note: "card closed by Ctrl+W=" + t1 + "; " + JSON.stringify(s),
+        ok: t1 && eq(roots, ["empty:"]),
+        note: "card closed by Ctrl+W=" + t1 + "; " + JSON.stringify(roots),
       };
     },
   },

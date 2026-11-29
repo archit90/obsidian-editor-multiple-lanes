@@ -1,4 +1,4 @@
-// "Exceptions to lanes only": notes that keep opening in normal tabs. No DOM or app access, so it can be tested.
+// "Notes that open in normal tabs": notes that open as a normal tab even from a lanes tab. No DOM or app access, so it can be tested.
 //
 // One pattern per line; blank lines and lines starting with # are ignored; matching ignores case.
 //   folder/         every note in that folder and its subfolders
